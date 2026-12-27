@@ -18,7 +18,7 @@ import gc
 import numpy as np
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from PIL import Image
+from PIL import Image, ImageOps
 from disease_advisor import get_advice
 from leaf_segmentation import segment_and_crop_leaf
 from history_db import init_db, analyze_progression_and_save, get_all_scans
@@ -213,13 +213,20 @@ def predict():
             severity_num = severity_pct
             advice = get_advice(predicted_class, severity_level)
 
+        # Keep the original scan appearance, including the camera's EXIF orientation.
+        preview = ImageOps.exif_transpose(raw_image)
+        preview.thumbnail((192, 192))
+        thumbnail = io.BytesIO()
+        preview.convert("RGB").save(thumbnail, format="JPEG", quality=80)
+
         # Stage 3: Temporal Disease Progression Tracking (SQLite)
         trend, trend_feedback = analyze_progression_and_save(
             plant_id=plant_id,
             current_disease=predicted_class,
             confidence_val=confidence,
             current_severity_pct=severity_num,
-            severity_level=severity_level
+            severity_level=severity_level,
+            thumbnail=thumbnail.getvalue()
         )
 
         # Combine measures with progression feedback and climate guidance

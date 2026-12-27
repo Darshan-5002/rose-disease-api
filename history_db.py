@@ -1,3 +1,4 @@
+import base64
 import sqlite3
 import datetime
 
@@ -15,9 +16,13 @@ def init_db():
             disease TEXT NOT NULL,
             confidence REAL NOT NULL,
             severity_percentage REAL NOT NULL,
-            severity_level TEXT NOT NULL
+            severity_level TEXT NOT NULL,
+            thumbnail BLOB
         )
     """)
+    columns = cursor.execute("PRAGMA table_info(scan_history)").fetchall()
+    if not any(column[1] == "thumbnail" for column in columns):
+        cursor.execute("ALTER TABLE scan_history ADD COLUMN thumbnail BLOB")
     conn.commit()
     conn.close()
 
@@ -26,7 +31,7 @@ def get_all_scans(plant_id="rose_bush_1"):
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, plant_id, timestamp, disease, confidence, severity_percentage, severity_level 
+        SELECT id, plant_id, timestamp, disease, confidence, severity_percentage, severity_level, thumbnail
         FROM scan_history 
         WHERE plant_id = ? 
         ORDER BY id DESC LIMIT 20
@@ -43,11 +48,13 @@ def get_all_scans(plant_id="rose_bush_1"):
             "disease": r[3],
             "confidence": f"{r[4]:.2f}%",
             "severity_percentage": r[5],
-            "severity_level": r[6]
+            "severity_level": r[6],
+            "thumbnail": base64.b64encode(r[7]).decode("ascii") if r[7] else None
         })
     return history
 
-def analyze_progression_and_save(plant_id: str, current_disease: str, confidence_val: float, current_severity_pct: float, severity_level: str):
+def analyze_progression_and_save(plant_id: str, current_disease: str, confidence_val: float,
+                                 current_severity_pct: float, severity_level: str, thumbnail=None):
     """
     Compares the current scan with the previous scan for this plant,
     determines if the disease is Improving, Stable, or Worsening,
@@ -89,9 +96,9 @@ def analyze_progression_and_save(plant_id: str, current_disease: str, confidence
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute("""
-        INSERT INTO scan_history (plant_id, timestamp, disease, confidence, severity_percentage, severity_level)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (plant_id, now_str, current_disease, confidence_val, current_severity_pct, severity_level))
+        INSERT INTO scan_history (plant_id, timestamp, disease, confidence, severity_percentage, severity_level, thumbnail)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (plant_id, now_str, current_disease, confidence_val, current_severity_pct, severity_level, thumbnail))
 
     conn.commit()
     conn.close()
